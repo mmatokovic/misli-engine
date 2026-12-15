@@ -52,8 +52,9 @@ protected:
 MISLI_GAME(MyGame)
 ```
 
-In CMake, `misli_add_game(MyGame Source/MyGame.cpp MyGame.rc MyGame.manifest)` creates the
-executable and copies the `Content/` folders next to it. `BlankProject/` is the template to copy.
+To start a new game, copy `Games/BlankProject` to `Games/MyGame` and add it to
+`Games/CMakeLists.txt`. In its CMakeLists, `misli_add_game(MyGame src/MyGame.cpp MyGame.rc MyGame.manifest)`
+creates the executable and copies the `Content/` folders next to it.
 
 ## Project layout
 
@@ -61,9 +62,10 @@ executable and copies the `Content/` folders next to it. `BlankProject/` is the 
 Misli/                  the engine (static library)
   include/Misli/        public headers: what a game may use
   src/                  implementation; Platform/Win32 and Graphics hide windows.h and d3d12.h
+  tests/                GoogleTest unit and integration tests (graphics run on WARP)
   Content/              engine assets (splash image)
-BlankProject/           the smallest game, and the template for new ones
-tests/                  GoogleTest unit and integration tests (graphics run on WARP)
+Games/                  one folder per game
+  BlankProject/         the smallest game, and the template for new ones
 cmake/                  CMake helpers (misli_add_game)
 docs/                   architecture notes, decisions, and the roadmap
 ```

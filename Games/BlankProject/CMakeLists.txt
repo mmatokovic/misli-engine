@@ -1,5 +1,5 @@
 misli_add_game(BlankProject
-    Source/BlankProject.cpp
+    src/BlankProject.cpp
     BlankProject.rc
     BlankProject.manifest)
 

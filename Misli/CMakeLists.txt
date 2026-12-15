@@ -35,3 +35,8 @@ target_link_libraries(Misli
     PRIVATE Misli::ProjectOptions)
 
 set(MISLI_ENGINE_CONTENT_DIR "${CMAKE_CURRENT_SOURCE_DIR}/Content" CACHE INTERNAL "Engine content folder")
+
+# The engine owns its tests: they may include private headers from src/.
+if(MISLI_BUILD_TESTS)
+    add_subdirectory(tests)
+endif()

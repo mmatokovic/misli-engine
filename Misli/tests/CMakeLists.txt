@@ -26,7 +26,7 @@ add_executable(MisliTests
     Utf8PathTests.cpp)
 
 # Tests may reach into the engine's private headers (Platform/Win32/...).
-target_include_directories(MisliTests PRIVATE ${PROJECT_SOURCE_DIR}/Misli/src)
+target_include_directories(MisliTests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../src)
 target_link_libraries(MisliTests PRIVATE Misli::Misli Misli::ProjectOptions GTest::gtest_main)
 
 include(GoogleTest)

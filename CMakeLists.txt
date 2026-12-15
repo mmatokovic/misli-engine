@@ -35,10 +35,9 @@ target_compile_options(misli_project_options INTERFACE
 list(APPEND CMAKE_MODULE_PATH ${PROJECT_SOURCE_DIR}/cmake)
 include(MisliGame)
 
-add_subdirectory(Misli)
-add_subdirectory(BlankProject)
-
 if(MISLI_BUILD_TESTS)
     enable_testing()
-    add_subdirectory(tests)
 endif()
+
+add_subdirectory(Misli)
+add_subdirectory(Games)

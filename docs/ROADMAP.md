@@ -14,6 +14,7 @@ Small steps, each about one cozy evening. Pick any unticked box; write a test fi
 - [x] Direct3D 12 renderer: clear and present, resize, vsync, WARP fallback
 - [x] Splash screen that actually closes
 - [x] 68 unit and integration tests
+- [x] Folder layout: engine owns its tests (`Misli/tests`), games live in `Games/`
 
 ## Next up: seeing something
 
@@ -34,6 +35,7 @@ Small steps, each about one cozy evening. Pick any unticked box; write a test fi
 
 ## Tooling
 
+- [ ] When a second library appears (math, editor), give it its own `include/ src/ tests/` like `Misli/`
 - [ ] Move dependencies to vcpkg manifest mode once there are 3+ of them
 - [ ] clang-tidy in CI
 - [ ] AddressSanitizer preset (`/fsanitize=address`)
@@ -45,4 +47,4 @@ Small steps, each about one cozy evening. Pick any unticked box; write a test fi
 - [ ] A tiny ECS for game objects
 - [ ] Audio (XAudio2, or miniaudio)
 - [ ] Vulkan or SDL3 GPU backend (see [graphics-apis.md](graphics-apis.md))
-- [ ] A real game in `Games/` instead of BlankProject
+- [ ] A real game in `Games/` next to BlankProject
