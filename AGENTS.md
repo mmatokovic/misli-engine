@@ -1,0 +1,10 @@
+- Brevity is good. Keep code, comments, and changes simple.
+- Read `README.md` and nearby code before changing things. Follow existing patterns unless there is a good reason to improve them.
+- This is a Windows-only C++23 game engine. Engine code is in `Misli/`; sample games are in `Games/`.
+- Prefer the Rule of Zero: use standard library types and RAII to manage resources. Avoid owning raw pointers and manual `new`/`delete`.
+- Use the Rule of Five only when a type directly manages a resource and needs custom copy or move behavior. Otherwise, let the compiler manage special member functions.
+- Make ownership clear: use values or references for ordinary data, `std::unique_ptr` for exclusive ownership, and `std::shared_ptr` only for genuinely shared ownership.
+- Keep platform and Direct3D details out of public headers where practical. Follow the existing HRESULT and resource-lifetime patterns.
+- Avoid global mutable state. Prefer clear names, small focused functions, and `const` where practical. Comments should explain why, not restate what the code does.
+- Add or update tests for behavior changes. Build with `cmake --build --preset debug`; run the full workflow with `cmake --workflow --preset debug`.
+- If by “Factor12” you mean the Twelve-Factor App, it guides deployable services rather than C++ object ownership. Reproducible builds and useful logs still apply; RAII and the Rule of Zero are the key resource-management ideas here.

@@ -18,8 +18,8 @@ Small steps, each about one cozy evening. Pick any unticked box; write a test fi
 
 ## Next up: seeing something
 
-- [ ] Draw a triangle: root signature, pipeline state, vertex buffer
-- [ ] Compile HLSL shaders at build time with DXC and load the `.cso` files
+- [x] Draw a triangle: root signature, pipeline state, vertex buffer
+- [x] Compile HLSL shaders at build time with DXC and load the `.cso` files
 - [ ] Wrap D3D12 objects in small RAII helpers as patterns repeat (resist doing it before)
 - [ ] Toggle borderless fullscreen with F11 (`Keys::F11`)
 - [ ] Show FPS and frame time in the title bar or an overlay

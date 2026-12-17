@@ -7,8 +7,17 @@
 
 #include <algorithm>
 #include <array>
+#include <cstddef>
 #include <cstdint>
+#include <cstring>
+#include <filesystem>
+#include <fstream>
+#include <iterator>
+#include <stdexcept>
+#include <string>
+#include <vector>
 
+#include <windows.h>
 #include <d3d12.h>
 #include <dxgi1_6.h>
 #include <wrl/client.h>
@@ -20,8 +29,49 @@ using Microsoft::WRL::ComPtr;
 using win32::ThrowIfFailed;
 
 constexpr UINT kFrameCount = 2;
+constexpr UINT kRequestedSampleCount = 4;
 constexpr DXGI_FORMAT kBackBufferFormat = DXGI_FORMAT_R8G8B8A8_UNORM;
 constexpr D3D_FEATURE_LEVEL kMinimumFeatureLevel = D3D_FEATURE_LEVEL_11_0;
+
+struct Vertex {
+    float position[3];
+    float color[4];
+};
+
+constexpr std::array<Vertex, 3> kTriangleVertices{{
+    {{0.0f, 0.6f, 0.0f}, {1.0f, 0.2f, 0.2f, 1.0f}},
+    {{0.6f, -0.5f, 0.0f}, {0.2f, 1.0f, 0.2f, 1.0f}},
+    {{-0.6f, -0.5f, 0.0f}, {0.2f, 0.4f, 1.0f, 1.0f}},
+}};
+
+std::vector<std::byte> LoadShader(const wchar_t* name)
+{
+    std::array<wchar_t, 32768> modulePath{};
+    const DWORD pathLength = GetModuleFileNameW(nullptr, modulePath.data(), static_cast<DWORD>(modulePath.size()));
+    if (pathLength == 0 || pathLength == static_cast<DWORD>(modulePath.size())) {
+        throw std::runtime_error("Could not locate the running executable for loading renderer shaders.");
+    }
+
+    const auto shaderPath = std::filesystem::path(std::wstring(modulePath.data(), pathLength)).parent_path() / L"Shaders" /
+                            name;
+    std::ifstream shaderFile(shaderPath, std::ios::binary | std::ios::ate);
+    if (!shaderFile) {
+        throw std::runtime_error("Could not open a compiled renderer shader.");
+    }
+
+    const auto byteCount = shaderFile.tellg();
+    if (byteCount <= 0) {
+        throw std::runtime_error("A compiled renderer shader is empty.");
+    }
+
+    std::vector<std::byte> bytecode(static_cast<std::size_t>(byteCount));
+    shaderFile.seekg(0);
+    shaderFile.read(reinterpret_cast<char*>(bytecode.data()), static_cast<std::streamsize>(byteCount));
+    if (!shaderFile) {
+        throw std::runtime_error("Could not read a compiled renderer shader.");
+    }
+    return bytecode;
+}
 
 D3D12_RESOURCE_BARRIER TransitionBarrier(ID3D12Resource* resource, D3D12_RESOURCE_STATES before,
                                          D3D12_RESOURCE_STATES after) noexcept
@@ -57,14 +107,18 @@ private:
     void CreateDevice(bool useWarp);
     void CreateSwapChain(HWND window);
     void CreateRenderTargets();
+    void CreateTrianglePipeline();
+    void DrawTriangle();
     void WaitForFence(std::uint64_t value);
     void WaitForGpu();
     [[nodiscard]] D3D12_CPU_DESCRIPTOR_HANDLE RenderTargetView(UINT index) const noexcept;
+    [[nodiscard]] D3D12_CPU_DESCRIPTOR_HANDLE MultisampleRenderTargetView(UINT index) const noexcept;
 
     RendererSettings settings_;
     Dimensions size_;
     std::string adapterName_;
     bool tearingSupported_ = false;
+    UINT sampleCount_ = 1;
     bool frameOpen_ = false;
 
     ComPtr<IDXGIFactory6> factory_;
@@ -75,8 +129,13 @@ private:
     ComPtr<ID3D12DescriptorHeap> rtvHeap_;
     UINT rtvDescriptorSize_ = 0;
     std::array<ComPtr<ID3D12Resource>, kFrameCount> backBuffers_;
+    std::array<ComPtr<ID3D12Resource>, kFrameCount> multisampleTargets_;
     std::array<ComPtr<ID3D12CommandAllocator>, kFrameCount> allocators_;
     ComPtr<ID3D12GraphicsCommandList> commandList_;
+    ComPtr<ID3D12RootSignature> rootSignature_;
+    ComPtr<ID3D12PipelineState> trianglePipeline_;
+    ComPtr<ID3D12Resource> triangleVertexBuffer_;
+    D3D12_VERTEX_BUFFER_VIEW triangleVertexBufferView_{};
 
     ComPtr<ID3D12Fence> fence_;
     HANDLE fenceEvent_ = nullptr;
@@ -101,12 +160,22 @@ D3D12Renderer::D3D12Renderer(HWND window, Dimensions size, const RendererSetting
     CreateFactory(debug);
     CreateDevice(settings_.useWarp);
 
+    D3D12_FEATURE_DATA_MULTISAMPLE_QUALITY_LEVELS multisampleSupport{};
+    multisampleSupport.Format = kBackBufferFormat;
+    multisampleSupport.SampleCount = kRequestedSampleCount;
+    if (SUCCEEDED(device_->CheckFeatureSupport(D3D12_FEATURE_MULTISAMPLE_QUALITY_LEVELS, &multisampleSupport,
+                                               sizeof(multisampleSupport))) &&
+        multisampleSupport.NumQualityLevels > 0) {
+        sampleCount_ = kRequestedSampleCount;
+    }
+
     const D3D12_COMMAND_QUEUE_DESC queueDesc{.Type = D3D12_COMMAND_LIST_TYPE_DIRECT};
     ThrowIfFailed(device_->CreateCommandQueue(&queueDesc, IID_PPV_ARGS(&queue_)), "CreateCommandQueue");
 
     CreateSwapChain(window);
 
-    const D3D12_DESCRIPTOR_HEAP_DESC heapDesc{.Type = D3D12_DESCRIPTOR_HEAP_TYPE_RTV, .NumDescriptors = kFrameCount};
+    const D3D12_DESCRIPTOR_HEAP_DESC heapDesc{.Type = D3D12_DESCRIPTOR_HEAP_TYPE_RTV,
+                                               .NumDescriptors = kFrameCount * 2};
     ThrowIfFailed(device_->CreateDescriptorHeap(&heapDesc, IID_PPV_ARGS(&rtvHeap_)), "CreateDescriptorHeap");
     rtvDescriptorSize_ = device_->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_RTV);
     CreateRenderTargets();
@@ -119,6 +188,8 @@ D3D12Renderer::D3D12Renderer(HWND window, Dimensions size, const RendererSetting
                                              IID_PPV_ARGS(&commandList_)),
                   "CreateCommandList");
     ThrowIfFailed(commandList_->Close(), "ID3D12GraphicsCommandList::Close");
+
+    CreateTrianglePipeline();
 
     ThrowIfFailed(device_->CreateFence(0, D3D12_FENCE_FLAG_NONE, IID_PPV_ARGS(&fence_)), "CreateFence");
     fenceEvent_ = CreateEventW(nullptr, FALSE, FALSE, nullptr);
@@ -204,6 +275,29 @@ void D3D12Renderer::CreateRenderTargets()
     for (UINT i = 0; i < kFrameCount; ++i) {
         ThrowIfFailed(swapChain_->GetBuffer(i, IID_PPV_ARGS(&backBuffers_[i])), "IDXGISwapChain::GetBuffer");
         device_->CreateRenderTargetView(backBuffers_[i].Get(), nullptr, RenderTargetView(i));
+        if (sampleCount_ > 1) {
+            D3D12_HEAP_PROPERTIES heapProperties{};
+            heapProperties.Type = D3D12_HEAP_TYPE_DEFAULT;
+            heapProperties.CreationNodeMask = 1;
+            heapProperties.VisibleNodeMask = 1;
+
+            D3D12_RESOURCE_DESC targetDesc{};
+            targetDesc.Dimension = D3D12_RESOURCE_DIMENSION_TEXTURE2D;
+            targetDesc.Width = static_cast<UINT64>(size_.width);
+            targetDesc.Height = static_cast<UINT>(size_.height);
+            targetDesc.DepthOrArraySize = 1;
+            targetDesc.MipLevels = 1;
+            targetDesc.Format = kBackBufferFormat;
+            targetDesc.SampleDesc.Count = sampleCount_;
+            targetDesc.Layout = D3D12_TEXTURE_LAYOUT_UNKNOWN;
+            targetDesc.Flags = D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET;
+            ThrowIfFailed(device_->CreateCommittedResource(&heapProperties, D3D12_HEAP_FLAG_NONE, &targetDesc,
+                                                           D3D12_RESOURCE_STATE_RENDER_TARGET, nullptr,
+                                                           IID_PPV_ARGS(&multisampleTargets_[i])),
+                          "Create multisample render target");
+            device_->CreateRenderTargetView(multisampleTargets_[i].Get(), nullptr,
+                                            MultisampleRenderTargetView(i));
+        }
     }
 }
 
@@ -212,6 +306,100 @@ D3D12_CPU_DESCRIPTOR_HANDLE D3D12Renderer::RenderTargetView(UINT index) const no
     D3D12_CPU_DESCRIPTOR_HANDLE handle = rtvHeap_->GetCPUDescriptorHandleForHeapStart();
     handle.ptr += static_cast<SIZE_T>(index) * rtvDescriptorSize_;
     return handle;
+}
+
+D3D12_CPU_DESCRIPTOR_HANDLE D3D12Renderer::MultisampleRenderTargetView(UINT index) const noexcept
+{
+    D3D12_CPU_DESCRIPTOR_HANDLE handle = rtvHeap_->GetCPUDescriptorHandleForHeapStart();
+    handle.ptr += static_cast<SIZE_T>(index + kFrameCount) * rtvDescriptorSize_;
+    return handle;
+}
+
+void D3D12Renderer::CreateTrianglePipeline()
+{
+    D3D12_ROOT_SIGNATURE_DESC rootSignatureDesc{};
+    rootSignatureDesc.Flags = D3D12_ROOT_SIGNATURE_FLAG_ALLOW_INPUT_ASSEMBLER_INPUT_LAYOUT;
+
+    ComPtr<ID3DBlob> serializedRootSignature;
+    ComPtr<ID3DBlob> rootSignatureErrors;
+    ThrowIfFailed(D3D12SerializeRootSignature(&rootSignatureDesc, D3D_ROOT_SIGNATURE_VERSION_1,
+                                              &serializedRootSignature, &rootSignatureErrors),
+                  "D3D12SerializeRootSignature");
+    ThrowIfFailed(device_->CreateRootSignature(0, serializedRootSignature->GetBufferPointer(),
+                                               serializedRootSignature->GetBufferSize(),
+                                               IID_PPV_ARGS(&rootSignature_)),
+                  "CreateRootSignature");
+
+    D3D12_HEAP_PROPERTIES heapProperties{};
+    heapProperties.Type = D3D12_HEAP_TYPE_UPLOAD;
+    heapProperties.CreationNodeMask = 1;
+    heapProperties.VisibleNodeMask = 1;
+
+    D3D12_RESOURCE_DESC bufferDesc{};
+    bufferDesc.Dimension = D3D12_RESOURCE_DIMENSION_BUFFER;
+    bufferDesc.Width = sizeof(kTriangleVertices);
+    bufferDesc.Height = 1;
+    bufferDesc.DepthOrArraySize = 1;
+    bufferDesc.MipLevels = 1;
+    bufferDesc.SampleDesc.Count = 1;
+    bufferDesc.Layout = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
+    ThrowIfFailed(device_->CreateCommittedResource(&heapProperties, D3D12_HEAP_FLAG_NONE, &bufferDesc,
+                                                   D3D12_RESOURCE_STATE_GENERIC_READ, nullptr,
+                                                   IID_PPV_ARGS(&triangleVertexBuffer_)),
+                  "Create triangle vertex buffer");
+
+    void* mapped = nullptr;
+    const D3D12_RANGE noCpuReads{0, 0};
+    ThrowIfFailed(triangleVertexBuffer_->Map(0, &noCpuReads, &mapped), "Map triangle vertex buffer");
+    std::memcpy(mapped, kTriangleVertices.data(), sizeof(kTriangleVertices));
+    triangleVertexBuffer_->Unmap(0, nullptr);
+    triangleVertexBufferView_.BufferLocation = triangleVertexBuffer_->GetGPUVirtualAddress();
+    triangleVertexBufferView_.SizeInBytes = static_cast<UINT>(sizeof(kTriangleVertices));
+    triangleVertexBufferView_.StrideInBytes = static_cast<UINT>(sizeof(Vertex));
+
+    const auto vertexShader = LoadShader(L"TriangleVS.cso");
+    const auto pixelShader = LoadShader(L"TrianglePS.cso");
+    constexpr std::array<D3D12_INPUT_ELEMENT_DESC, 2> inputElements{{
+        {"POSITION", 0, DXGI_FORMAT_R32G32B32_FLOAT, 0, 0, D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0},
+        {"COLOR", 0, DXGI_FORMAT_R32G32B32A32_FLOAT, 0, 12, D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0},
+    }};
+
+    D3D12_GRAPHICS_PIPELINE_STATE_DESC pipelineDesc{};
+    pipelineDesc.pRootSignature = rootSignature_.Get();
+    pipelineDesc.VS = {vertexShader.data(), vertexShader.size()};
+    pipelineDesc.PS = {pixelShader.data(), pixelShader.size()};
+    pipelineDesc.BlendState.AlphaToCoverageEnable = FALSE;
+    pipelineDesc.BlendState.IndependentBlendEnable = FALSE;
+    auto& renderTargetBlend = pipelineDesc.BlendState.RenderTarget[0];
+    renderTargetBlend.RenderTargetWriteMask = D3D12_COLOR_WRITE_ENABLE_ALL;
+    pipelineDesc.SampleMask = UINT_MAX;
+    pipelineDesc.RasterizerState.FillMode = D3D12_FILL_MODE_SOLID;
+    pipelineDesc.RasterizerState.CullMode = D3D12_CULL_MODE_NONE;
+    pipelineDesc.RasterizerState.DepthClipEnable = TRUE;
+    pipelineDesc.DepthStencilState.DepthEnable = FALSE;
+    pipelineDesc.DepthStencilState.StencilEnable = FALSE;
+    pipelineDesc.InputLayout = {inputElements.data(), static_cast<UINT>(inputElements.size())};
+    pipelineDesc.PrimitiveTopologyType = D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE;
+    pipelineDesc.NumRenderTargets = 1;
+    pipelineDesc.RTVFormats[0] = kBackBufferFormat;
+    pipelineDesc.SampleDesc.Count = sampleCount_;
+    ThrowIfFailed(device_->CreateGraphicsPipelineState(&pipelineDesc, IID_PPV_ARGS(&trianglePipeline_)),
+                  "Create triangle pipeline state");
+}
+
+void D3D12Renderer::DrawTriangle()
+{
+    commandList_->SetGraphicsRootSignature(rootSignature_.Get());
+    commandList_->SetPipelineState(trianglePipeline_.Get());
+
+    const D3D12_VIEWPORT viewport{0.0f, 0.0f, static_cast<float>(size_.width), static_cast<float>(size_.height),
+                                  0.0f, 1.0f};
+    const D3D12_RECT scissor{0, 0, size_.width, size_.height};
+    commandList_->RSSetViewports(1, &viewport);
+    commandList_->RSSetScissorRects(1, &scissor);
+    commandList_->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+    commandList_->IASetVertexBuffers(0, 1, &triangleVertexBufferView_);
+    commandList_->DrawInstanced(static_cast<UINT>(kTriangleVertices.size()), 1, 0, 0);
 }
 
 void D3D12Renderer::WaitForFence(std::uint64_t value)
@@ -238,14 +426,17 @@ void D3D12Renderer::BeginFrame(const Color& clearColor)
     ThrowIfFailed(allocator->Reset(), "ID3D12CommandAllocator::Reset");
     ThrowIfFailed(commandList_->Reset(allocator, nullptr), "ID3D12GraphicsCommandList::Reset");
 
-    const auto toRenderTarget = TransitionBarrier(backBuffers_[frameIndex_].Get(), D3D12_RESOURCE_STATE_PRESENT,
-                                                  D3D12_RESOURCE_STATE_RENDER_TARGET);
-    commandList_->ResourceBarrier(1, &toRenderTarget);
+    if (sampleCount_ == 1) {
+        const auto toRenderTarget = TransitionBarrier(backBuffers_[frameIndex_].Get(), D3D12_RESOURCE_STATE_PRESENT,
+                                                      D3D12_RESOURCE_STATE_RENDER_TARGET);
+        commandList_->ResourceBarrier(1, &toRenderTarget);
+    }
 
-    const auto rtv = RenderTargetView(frameIndex_);
+    const auto rtv = sampleCount_ > 1 ? MultisampleRenderTargetView(frameIndex_) : RenderTargetView(frameIndex_);
     const std::array<float, 4> color{clearColor.r, clearColor.g, clearColor.b, clearColor.a};
     commandList_->ClearRenderTargetView(rtv, color.data(), 0, nullptr);
     commandList_->OMSetRenderTargets(1, &rtv, FALSE, nullptr);
+    DrawTriangle();
     frameOpen_ = true;
 }
 
@@ -256,9 +447,20 @@ void D3D12Renderer::EndFrame()
     }
     frameOpen_ = false;
 
-    const auto toPresent = TransitionBarrier(backBuffers_[frameIndex_].Get(), D3D12_RESOURCE_STATE_RENDER_TARGET,
-                                             D3D12_RESOURCE_STATE_PRESENT);
-    commandList_->ResourceBarrier(1, &toPresent);
+    if (sampleCount_ > 1) {
+        const auto toResolve = TransitionBarrier(backBuffers_[frameIndex_].Get(), D3D12_RESOURCE_STATE_PRESENT,
+                                                D3D12_RESOURCE_STATE_RESOLVE_DEST);
+        commandList_->ResourceBarrier(1, &toResolve);
+        commandList_->ResolveSubresource(backBuffers_[frameIndex_].Get(), 0, multisampleTargets_[frameIndex_].Get(), 0,
+                                         kBackBufferFormat);
+        const auto toPresent = TransitionBarrier(backBuffers_[frameIndex_].Get(), D3D12_RESOURCE_STATE_RESOLVE_DEST,
+                                                 D3D12_RESOURCE_STATE_PRESENT);
+        commandList_->ResourceBarrier(1, &toPresent);
+    } else {
+        const auto toPresent = TransitionBarrier(backBuffers_[frameIndex_].Get(), D3D12_RESOURCE_STATE_RENDER_TARGET,
+                                                 D3D12_RESOURCE_STATE_PRESENT);
+        commandList_->ResourceBarrier(1, &toPresent);
+    }
     ThrowIfFailed(commandList_->Close(), "ID3D12GraphicsCommandList::Close");
 
     ID3D12CommandList* lists[] = {commandList_.Get()};
@@ -286,6 +488,9 @@ void D3D12Renderer::Resize(Dimensions size)
     WaitForGpu(); // back buffers must be idle before they can be released
     for (auto& buffer : backBuffers_) {
         buffer.Reset();
+    }
+    for (auto& target : multisampleTargets_) {
+        target.Reset();
     }
     frameFenceValues_.fill(0);
 
