@@ -26,7 +26,7 @@ Small steps, each about one cozy evening. Pick any unticked box; write a test fi
 
 ## Engine comfort
 
-- [ ] `Vec2` / `Vec3` / `Rect` value types (like Chil's `spa`), with tests
+- [x] `Vec2` / `Vec3` / `Rect` value types (like Chil's `spa`), with tests
 - [ ] A small `Timer` / stopwatch for profiling a scope into the log
 - [ ] Dear ImGui overlay (debug UI, live-tweak the clear colour)
 - [ ] In-game log console built on `MemorySink`

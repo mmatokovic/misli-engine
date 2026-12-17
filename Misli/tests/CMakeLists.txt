@@ -19,6 +19,7 @@ add_executable(MisliTests
     FixedTimestepTests.cpp
     InputStateTests.cpp
     LoggerTests.cpp
+    MathTypesTests.cpp
     RendererTests.cpp
     StringConvertTests.cpp
     TestHelpers.h

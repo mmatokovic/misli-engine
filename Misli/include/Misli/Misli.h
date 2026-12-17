@@ -9,6 +9,7 @@
 #include "Misli/Core/Exception.h"
 #include "Misli/Core/FixedTimestep.h"
 #include "Misli/Core/GameSettings.h"
+#include "Misli/Core/MathTypes.h"
 #include "Misli/Core/Logger.h"
 #include "Misli/Core/TimeFormat.h"
 #include "Misli/Graphics/Renderer.h"
