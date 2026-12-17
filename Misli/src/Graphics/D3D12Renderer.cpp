@@ -15,6 +15,7 @@
 #include <iterator>
 #include <stdexcept>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include <windows.h>
@@ -27,6 +28,34 @@ namespace {
 
 using Microsoft::WRL::ComPtr;
 using win32::ThrowIfFailed;
+
+class UniqueHandle final {
+public:
+    explicit UniqueHandle(HANDLE handle = nullptr) noexcept : handle_(handle) {}
+    ~UniqueHandle()
+    {
+        if (handle_ != nullptr) {
+            CloseHandle(handle_);
+        }
+    }
+    UniqueHandle(const UniqueHandle&) = delete;
+    UniqueHandle& operator=(const UniqueHandle&) = delete;
+    UniqueHandle(UniqueHandle&& other) noexcept : handle_(std::exchange(other.handle_, nullptr)) {}
+    UniqueHandle& operator=(UniqueHandle&& other) noexcept
+    {
+        if (this != &other) {
+            if (handle_ != nullptr) {
+                CloseHandle(handle_);
+            }
+            handle_ = std::exchange(other.handle_, nullptr);
+        }
+        return *this;
+    }
+    [[nodiscard]] HANDLE Get() const noexcept { return handle_; }
+
+private:
+    HANDLE handle_ = nullptr;
+};
 
 constexpr UINT kFrameCount = 2;
 constexpr UINT kRequestedSampleCount = 4;
@@ -138,7 +167,7 @@ private:
     D3D12_VERTEX_BUFFER_VIEW triangleVertexBufferView_{};
 
     ComPtr<ID3D12Fence> fence_;
-    HANDLE fenceEvent_ = nullptr;
+    UniqueHandle fenceEvent_;
     std::array<std::uint64_t, kFrameCount> frameFenceValues_{};
     std::uint64_t nextFenceValue_ = 1;
     UINT frameIndex_ = 0;
@@ -192,8 +221,8 @@ D3D12Renderer::D3D12Renderer(HWND window, Dimensions size, const RendererSetting
     CreateTrianglePipeline();
 
     ThrowIfFailed(device_->CreateFence(0, D3D12_FENCE_FLAG_NONE, IID_PPV_ARGS(&fence_)), "CreateFence");
-    fenceEvent_ = CreateEventW(nullptr, FALSE, FALSE, nullptr);
-    if (fenceEvent_ == nullptr) {
+    fenceEvent_ = UniqueHandle(CreateEventW(nullptr, FALSE, FALSE, nullptr));
+    if (fenceEvent_.Get() == nullptr) {
         win32::ThrowLastError("CreateEventW");
     }
 }
@@ -202,13 +231,10 @@ D3D12Renderer::~D3D12Renderer()
 {
     // The GPU may still be using resources we are about to release.
     try {
-        if (queue_ && fence_ && fenceEvent_ != nullptr) {
+        if (queue_ && fence_ && fenceEvent_.Get() != nullptr) {
             WaitForGpu();
         }
     } catch (...) { // NOLINT(bugprone-empty-catch): nothing sensible to do while tearing down
-    }
-    if (fenceEvent_ != nullptr) {
-        CloseHandle(fenceEvent_);
     }
 }
 
@@ -405,8 +431,8 @@ void D3D12Renderer::DrawTriangle()
 void D3D12Renderer::WaitForFence(std::uint64_t value)
 {
     if (fence_->GetCompletedValue() < value) {
-        ThrowIfFailed(fence_->SetEventOnCompletion(value, fenceEvent_), "SetEventOnCompletion");
-        WaitForSingleObject(fenceEvent_, INFINITE);
+        ThrowIfFailed(fence_->SetEventOnCompletion(value, fenceEvent_.Get()), "SetEventOnCompletion");
+        WaitForSingleObject(fenceEvent_.Get(), INFINITE);
     }
 }
 

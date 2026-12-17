@@ -59,6 +59,13 @@ void Application::SetWindowTitle(std::string_view title)
     }
 }
 
+void Application::ToggleBorderlessFullscreen()
+{
+    if (window_) {
+        window_->ToggleBorderlessFullscreen();
+    }
+}
+
 Dimensions Application::WindowSize() const noexcept
 {
     return window_ ? window_->ClientSize() : Dimensions{};

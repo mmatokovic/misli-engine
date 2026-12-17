@@ -42,6 +42,8 @@ public:
 
     void Show() noexcept;
     void SetTitle(std::string_view title);
+    /// Toggles between the normal window and borderless fullscreen on the current monitor.
+    void ToggleBorderlessFullscreen();
     /// Asks the window to close, exactly as if the user clicked X.
     void Close() noexcept;
 
@@ -57,6 +59,9 @@ private:
     static LRESULT CALLBACK WindowProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) noexcept;
 
     HWND handle_ = nullptr;
+    bool borderlessFullscreen_ = false;
+    DWORD windowedStyle_ = 0;
+    WINDOWPLACEMENT windowedPlacement_{sizeof(WINDOWPLACEMENT)};
 };
 
 } // namespace misli::win32

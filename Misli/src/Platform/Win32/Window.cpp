@@ -111,6 +111,43 @@ void Window::SetTitle(std::string_view title)
     }
 }
 
+void Window::ToggleBorderlessFullscreen()
+{
+    if (handle_ == nullptr) {
+        return;
+    }
+
+    if (!borderlessFullscreen_) {
+        windowedStyle_ = static_cast<DWORD>(GetWindowLongPtrW(handle_, GWL_STYLE));
+        windowedPlacement_.length = sizeof(windowedPlacement_);
+        if (!GetWindowPlacement(handle_, &windowedPlacement_)) {
+            ThrowLastError("GetWindowPlacement");
+        }
+
+        MONITORINFO monitorInfo{sizeof(monitorInfo)};
+        const HMONITOR monitor = MonitorFromWindow(handle_, MONITOR_DEFAULTTONEAREST);
+        if (!GetMonitorInfoW(monitor, &monitorInfo)) {
+            ThrowLastError("GetMonitorInfoW");
+        }
+        SetWindowLongPtrW(handle_, GWL_STYLE, WS_POPUP | WS_VISIBLE);
+        if (!SetWindowPos(handle_, HWND_TOP, monitorInfo.rcMonitor.left, monitorInfo.rcMonitor.top,
+                          monitorInfo.rcMonitor.right - monitorInfo.rcMonitor.left,
+                          monitorInfo.rcMonitor.bottom - monitorInfo.rcMonitor.top, SWP_FRAMECHANGED)) {
+            ThrowLastError("SetWindowPos (fullscreen)");
+        }
+        borderlessFullscreen_ = true;
+        return;
+    }
+
+    SetWindowLongPtrW(handle_, GWL_STYLE, windowedStyle_);
+    if (!SetWindowPlacement(handle_, &windowedPlacement_) ||
+        !SetWindowPos(handle_, nullptr, 0, 0, 0, 0,
+                      SWP_NOZORDER | SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_FRAMECHANGED)) {
+        ThrowLastError("Restore windowed placement");
+    }
+    borderlessFullscreen_ = false;
+}
+
 void Window::Close() noexcept
 {
     if (handle_ != nullptr) {

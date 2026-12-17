@@ -7,6 +7,7 @@
 #include <Misli/Misli.h>
 
 #include <cmath>
+#include <chrono>
 #include <format>
 #include <numbers>
 
@@ -36,9 +37,11 @@ protected:
             RequestQuit();
             return;
         }
+        if (Input().WasKeyPressed(misli::Keys::F11)) {
+            ToggleBorderlessFullscreen();
+        }
 
         time_ += deltaSeconds;
-        UpdateTitle(deltaSeconds);
     }
 
     void OnRender(double /*alpha*/) override
@@ -46,25 +49,37 @@ protected:
         // A slow, cosy pulse between deep teal and a slightly warmer teal.
         const auto pulse = static_cast<float>(0.5 + 0.5 * std::sin(time_ * std::numbers::pi / 4.0));
         SetClearColor({0.03f + 0.04f * pulse, 0.18f + 0.06f * pulse, 0.24f + 0.04f * pulse, 1.0f});
+        UpdatePerformanceTitle();
     }
 
 private:
-    void UpdateTitle(double deltaSeconds)
+    void UpdatePerformanceTitle()
     {
-        titleTimer_ += deltaSeconds;
-        ++updatesSinceTitle_;
-        if (titleTimer_ < 1.0) {
+        using Clock = std::chrono::steady_clock;
+        const auto now = Clock::now();
+        if (lastFrame_ == Clock::time_point{}) {
+            lastFrame_ = now;
             return;
         }
-        SetWindowTitle(
-            std::format("{} | {} updates/s | {} mode", Settings().name, updatesSinceTitle_, ToString(Mode())));
-        titleTimer_ -= 1.0;
-        updatesSinceTitle_ = 0;
+        frameTimeSeconds_ += std::chrono::duration<double>(now - lastFrame_).count();
+        lastFrame_ = now;
+        ++framesSinceTitle_;
+        if (frameTimeSeconds_ < 1.0) {
+            return;
+        }
+
+        const double fps = framesSinceTitle_ / frameTimeSeconds_;
+        const double frameMilliseconds = frameTimeSeconds_ * 1000.0 / framesSinceTitle_;
+        SetWindowTitle(std::format("{} | {:.0f} FPS | {:.2f} ms | F11 fullscreen | {} mode", Settings().name, fps,
+                                   frameMilliseconds, ToString(Mode())));
+        frameTimeSeconds_ = 0.0;
+        framesSinceTitle_ = 0;
     }
 
     double time_ = 0.0;
-    double titleTimer_ = 0.0;
-    int updatesSinceTitle_ = 0;
+    std::chrono::steady_clock::time_point lastFrame_{};
+    double frameTimeSeconds_ = 0.0;
+    int framesSinceTitle_ = 0;
 };
 
 MISLI_GAME(BlankProject)

@@ -51,6 +51,7 @@ public:
 
     void SetClearColor(const gfx::Color& color) noexcept { clearColor_ = color; }
     void SetWindowTitle(std::string_view title);
+    void ToggleBorderlessFullscreen();
     [[nodiscard]] Dimensions WindowSize() const noexcept;
 
     /// The HWND of the game window, for renderers, tools and tests.
