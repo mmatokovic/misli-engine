@@ -27,10 +27,17 @@ target_compile_options(misli_project_options INTERFACE
     $<$<COMPILE_LANG_AND_ID:CXX,MSVC>:
         /W4 /permissive- /utf-8 /Zc:__cplusplus /Zc:preprocessor
         /external:anglebrackets /external:W0
+        /GS /guard:cf
         $<$<BOOL:${MISLI_WARNINGS_AS_ERRORS}>:/WX>>
     $<$<COMPILE_LANG_AND_ID:CXX,Clang,GNU>:
         -Wall -Wextra -Wpedantic -Wshadow -Wconversion
         $<$<BOOL:${MISLI_WARNINGS_AS_ERRORS}>:-Werror>>)
+
+# Opt in to Windows exploit mitigations on the final executable or DLL as well.
+target_link_options(misli_project_options INTERFACE
+    $<$<LINK_LANG_AND_ID:CXX,MSVC>:/GUARD:CF>
+    $<$<LINK_LANG_AND_ID:CXX,MSVC>:/DYNAMICBASE>
+    $<$<LINK_LANG_AND_ID:CXX,MSVC>:/NXCOMPAT>)
 
 list(APPEND CMAKE_MODULE_PATH ${PROJECT_SOURCE_DIR}/cmake)
 include(MisliGame)

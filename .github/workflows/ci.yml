@@ -31,6 +31,20 @@ jobs:
       - name: Configure, build and test
         run: cmake --workflow --preset ${{ matrix.preset }}
 
+      - name: Verify executable security mitigations
+        shell: pwsh
+        run: |
+          foreach ($binary in @("BlankProject.exe", "MisliTests.exe")) {
+            $path = "build/${{ matrix.preset }}/bin/$binary"
+            $details = dumpbin /headers /loadconfig $path | Out-String
+            if ($LASTEXITCODE -ne 0) { throw "Cannot inspect $path" }
+            foreach ($flag in @("Dynamic base", "NX compatible", "CF Instrumented", "FID table present")) {
+              if ($details -notmatch [regex]::Escape($flag)) {
+                throw "$binary is missing $flag"
+              }
+            }
+          }
+
   format:
     name: clang-format
     runs-on: ubuntu-latest
