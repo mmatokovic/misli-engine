@@ -25,10 +25,7 @@ struct Vec3 {
     {
         return {x - other.x, y - other.y, z - other.z};
     }
-    [[nodiscard]] constexpr Vec3 operator*(float scalar) const noexcept
-    {
-        return {x * scalar, y * scalar, z * scalar};
-    }
+    [[nodiscard]] constexpr Vec3 operator*(float scalar) const noexcept { return {x * scalar, y * scalar, z * scalar}; }
     friend constexpr bool operator==(const Vec3&, const Vec3&) = default;
 };
 
