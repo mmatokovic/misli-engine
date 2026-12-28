@@ -18,9 +18,9 @@
 #include <utility>
 #include <vector>
 
-#include <windows.h>
 #include <d3d12.h>
 #include <dxgi1_6.h>
+#include <windows.h>
 #include <wrl/client.h>
 
 namespace misli::gfx {
@@ -81,8 +81,8 @@ std::vector<std::byte> LoadShader(const wchar_t* name)
         throw std::runtime_error("Could not locate the running executable for loading renderer shaders.");
     }
 
-    const auto shaderPath = std::filesystem::path(std::wstring(modulePath.data(), pathLength)).parent_path() / L"Shaders" /
-                            name;
+    const auto shaderPath =
+        std::filesystem::path(std::wstring(modulePath.data(), pathLength)).parent_path() / L"Shaders" / name;
     std::ifstream shaderFile(shaderPath, std::ios::binary | std::ios::ate);
     if (!shaderFile) {
         throw std::runtime_error("Could not open a compiled renderer shader.");
@@ -204,7 +204,7 @@ D3D12Renderer::D3D12Renderer(HWND window, Dimensions size, const RendererSetting
     CreateSwapChain(window);
 
     const D3D12_DESCRIPTOR_HEAP_DESC heapDesc{.Type = D3D12_DESCRIPTOR_HEAP_TYPE_RTV,
-                                               .NumDescriptors = kFrameCount * 2};
+                                              .NumDescriptors = kFrameCount * 2};
     ThrowIfFailed(device_->CreateDescriptorHeap(&heapDesc, IID_PPV_ARGS(&rtvHeap_)), "CreateDescriptorHeap");
     rtvDescriptorSize_ = device_->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_RTV);
     CreateRenderTargets();
@@ -321,8 +321,7 @@ void D3D12Renderer::CreateRenderTargets()
                                                            D3D12_RESOURCE_STATE_RENDER_TARGET, nullptr,
                                                            IID_PPV_ARGS(&multisampleTargets_[i])),
                           "Create multisample render target");
-            device_->CreateRenderTargetView(multisampleTargets_[i].Get(), nullptr,
-                                            MultisampleRenderTargetView(i));
+            device_->CreateRenderTargetView(multisampleTargets_[i].Get(), nullptr, MultisampleRenderTargetView(i));
         }
     }
 }
@@ -352,8 +351,7 @@ void D3D12Renderer::CreateTrianglePipeline()
                                               &serializedRootSignature, &rootSignatureErrors),
                   "D3D12SerializeRootSignature");
     ThrowIfFailed(device_->CreateRootSignature(0, serializedRootSignature->GetBufferPointer(),
-                                               serializedRootSignature->GetBufferSize(),
-                                               IID_PPV_ARGS(&rootSignature_)),
+                                               serializedRootSignature->GetBufferSize(), IID_PPV_ARGS(&rootSignature_)),
                   "CreateRootSignature");
 
     D3D12_HEAP_PROPERTIES heapProperties{};
@@ -475,7 +473,7 @@ void D3D12Renderer::EndFrame()
 
     if (sampleCount_ > 1) {
         const auto toResolve = TransitionBarrier(backBuffers_[frameIndex_].Get(), D3D12_RESOURCE_STATE_PRESENT,
-                                                D3D12_RESOURCE_STATE_RESOLVE_DEST);
+                                                 D3D12_RESOURCE_STATE_RESOLVE_DEST);
         commandList_->ResourceBarrier(1, &toResolve);
         commandList_->ResolveSubresource(backBuffers_[frameIndex_].Get(), 0, multisampleTargets_[frameIndex_].Get(), 0,
                                          kBackBufferFormat);

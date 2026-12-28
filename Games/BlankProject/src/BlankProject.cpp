@@ -6,8 +6,8 @@
 #include <Misli/EntryPoint.h>
 #include <Misli/Misli.h>
 
-#include <cmath>
 #include <chrono>
+#include <cmath>
 #include <format>
 #include <numbers>
 
