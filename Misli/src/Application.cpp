@@ -76,8 +76,8 @@ void* Application::NativeWindowHandle() const noexcept
     return window_ ? window_->Handle() : nullptr;
 }
 
-int Run(Application& app, const LaunchOptions& options) try
-{
+int Run(Application& app, const LaunchOptions& options)
+try {
     const GameSettings& settings = app.settings_;
     Logger& log = app.logger_;
 
