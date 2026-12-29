@@ -152,12 +152,21 @@ TEST(Application, WritesALogFile)
     EXPECT_NE(contents.find("Goodbye"), std::string::npos);
 }
 
-TEST(Application, ExceptionsFromTheGamePropagate)
+TEST(Application, ExceptionsFromTheGamePropagateAndReleaseResources)
 {
     const test::TempDirectory temp;
-    ScriptedGame game(HeadlessSettings(temp.Path()), [](ScriptedGame&) { throw std::runtime_error("game bug"); });
+    HWND window = nullptr;
+    ScriptedGame game(HeadlessSettings(temp.Path(), /*graphics=*/true), [&window](ScriptedGame& g) {
+        window = static_cast<HWND>(g.NativeWindowHandle());
+        EXPECT_NE(g.Graphics(), nullptr);
+        throw std::runtime_error("game bug");
+    });
 
     EXPECT_THROW(misli::Run(game, LaunchOptions{}), std::runtime_error);
+    ASSERT_NE(window, nullptr);
+    EXPECT_FALSE(IsWindow(window));
+    EXPECT_EQ(game.NativeWindowHandle(), nullptr);
+    EXPECT_EQ(game.Graphics(), nullptr);
 }
 
 TEST(Application, CanRunTwiceInARow)

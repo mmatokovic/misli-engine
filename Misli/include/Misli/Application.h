@@ -80,7 +80,7 @@ private:
 };
 
 /// Runs `app` until its window closes or it calls RequestQuit(). Returns the process exit code.
-/// Exceptions from the game's hooks propagate to the caller.
+/// Exceptions from the game's hooks propagate to the caller after engine resources are released.
 int Run(Application& app, const LaunchOptions& options);
 
 /// Entry-point helper: reads the command line, creates the game, runs it and reports
