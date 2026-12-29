@@ -77,7 +77,7 @@ void* Application::NativeWindowHandle() const noexcept
 }
 
 int Run(Application& app, const LaunchOptions& options)
-{
+try {
     const GameSettings& settings = app.settings_;
     Logger& log = app.logger_;
 
@@ -203,6 +203,11 @@ int Run(Application& app, const LaunchOptions& options)
     app.window_.reset();
     log.Info("Goodbye");
     return exitCode;
+} catch (...) {
+    // Release hardware resources even when a game hook or the renderer throws.
+    app.renderer_.reset();
+    app.window_.reset();
+    throw;
 }
 
 int RunGame(const std::function<std::unique_ptr<Application>()>& createGame)
